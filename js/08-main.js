@@ -11,10 +11,15 @@ function startMatch() {
   document.getElementById('lobby').classList.add('hidden');
   document.getElementById('game').classList.remove('hidden');
   applyTheme(P.currentTheme);
+  if (netMode === 'off' && window.innerWidth <= 560) document.getElementById('logPanel').classList.add('collapsed');
   newGame();
 }
 
 function backToLobby() {
+  if (isSolo()) {
+    if (G && !G.over && !soloSave()) { showToast('存储不可用，本局暂不能安全退出'); return; }
+    matchEpoch++; G = null; locked = true; aiThinking = false;
+  }
   stopTimer();
   clearTimeout(autoEndTimer);
   document.getElementById('game').classList.add('hidden');
@@ -22,6 +27,7 @@ function backToLobby() {
   document.getElementById('overlay').classList.add('hidden');
   applyTheme(P.currentTheme);
   renderLobby();
+  soloRefreshLobby();
   if (typeof netRenderPanel === 'function') netRenderPanel();
 }
 
@@ -30,9 +36,11 @@ document.getElementById('startBtn').addEventListener('click', () => {
   const netMode = (typeof NET !== 'undefined') ? NET.mode : 'off';
   if (netMode === 'guest') { showToast('请等待房主开始对局'); return; }
   if (netMode === 'host') { netHostStartMatch(); return; }
+  if (soloRead() && !confirm('新对局会覆盖上次未完成的单人存档，确定吗？')) return;
   startMatch();
 });
 document.getElementById('btnBackLobby').addEventListener('click', () => {
+  if (isSolo()) { backToLobby(); return; }
   if (G && !G.over && confirm('返回大厅将放弃当前对局，确定吗？')) backToLobby();
   else if (G && G.over) backToLobby();
 });
@@ -80,6 +88,8 @@ document.addEventListener('keydown', e => {
 
 applyTheme(P.currentTheme);
 renderLobby();
+soloBind();
+soloRefreshLobby();
 startStardust();
 
 /* 每日登录奖励 */

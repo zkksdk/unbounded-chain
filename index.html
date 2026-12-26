@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#0b1f15">
 <meta name="author" content="zkksdk">
 <meta name="copyright" content="Copyright (c) 2026 zkksdk. All rights reserved.">
-<meta name="description" content="无界连锁 · Unbounded Chain —— 7×7 牌桌卡牌对战，支持局域网联机">
+<meta name="description" content="无界连锁 · Unbounded Chain —— 7×7 牌桌卡牌对战，单人电脑对战，并保留局域网联机">
 <meta name="generator" content="zkksdk/unbounded-chain@2026">
 <meta name="original-source" content="https://github.com/zkksdk/unbounded-chain">
 <link rel="canonical" href="https://zkksdk.github.io/unbounded-chain/">
@@ -23,7 +23,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>无界连锁 · Unbounded Chain</title>
-<link rel="stylesheet" href="css/style.css?v=33">
+<link rel="stylesheet" href="css/style.css?v=34">
 </head>
 <body>
 <canvas id="fxCanvas"></canvas>
@@ -56,18 +56,25 @@
 
   <!-- 开始按钮 -->
   <button class="start-btn" id="startBtn">
-    ⚔ 开始对局
+    ⚔ 新建对局
     <span class="start-sub" id="startSub">击败 3 名对手，赢取金币与段位分</span>
   </button>
 
+  <section class="panel solo-settings" id="soloSettings" aria-label="单人模式">
+    <div class="panel-title">♟ 单人对战 <span class="solo-offline">离线可玩</span></div>
+    <div class="solo-grid">
+      <label>对手难度<select id="soloLevel"><option value="easy">入门</option><option value="normal">标准</option><option value="hard">大师</option></select></label>
+      <label>回合限时<select id="soloTimer"><option value="0">不限时间</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+      <label>电脑节奏<select id="soloSpeed"><option value="fast">快速</option><option value="classic">经典</option></select></label>
+    </div>
+    <button id="soloResume" class="solo-resume hidden">▶ 继续上次对局</button>
+    <div id="soloSaveTip" class="solo-note" aria-live="polite">自动保存 · 随时返回大厅继续</div>
+    <details class="solo-rules"><summary>第一次玩？30 秒入门</summary>
+      <ol><li>选手牌，点击绿格。第一张可放任意空位，之后只能贴着己方棋子。</li><li>金格能组成对子、三条、同花或顺子，获得分数与额外行动点。</li><li>红格可夺取敌棋，通常花 2 AP；同花顺只需 1 AP。</li><li>点击己方棋子可移动到相邻空格。剩余 AP 点「过」可保留一半。</li><li>棋盘填满、僵局或达到 25 轮结束，比较连锁、控制、连线与王的得分。</li></ol>
+    </details>
+  </section>
   <!-- 主区 -->
   <div class="lobby-main">
-    <!-- 局域网联机（放在最前，这是主要的开玩方式之一） -->
-    <div class="panel" id="netPanel">
-      <div class="panel-title">🌐 局域网联机 <span class="badge-new">同 Wi-Fi 直连</span></div>
-      <div id="netBody"></div>
-    </div>
-
     <!-- 每日任务 -->
     <div class="panel">
       <div class="panel-title">📋 每日任务 <span style="font-size:11px;color:#8fa89a;font-weight:400;letter-spacing:0" id="taskResetTip"></span></div>
@@ -76,7 +83,7 @@
 
     <!-- 排行榜 -->
     <div class="panel">
-      <div class="panel-title">🏆 段位排行榜</div>
+      <div class="panel-title">🏆 本地段位榜（模拟）</div>
       <div id="leaderList"></div>
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(212,175,55,.15);font-size:12px;color:#8fa89a;line-height:1.7">
         <div>📊 总对局：<b style="color:#f5d97a" id="statTotal">0</b></div>
@@ -99,6 +106,12 @@
       <div class="panel-title">🎖 成就墙</div>
       <div class="ach-grid" id="achGrid"></div>
     </div>
+    <!-- 联机入口保留，单人优先 -->
+    <div class="panel" id="netPanel">
+      <div class="panel-title">🌐 局域网联机 <span class="badge-new">可选 · 旧功能</span></div>
+      <div id="netBody"></div>
+    </div>
+
   </div>
 </div>
 
@@ -109,7 +122,7 @@
   <header class="g-header">
     <div style="display:flex;align-items:center;gap:12px">
       <button class="btn-back" id="btnBackLobby">← 返回大厅</button>
-      <h1>无界连锁</h1>
+      <h1>无界连锁</h1><span id="soloModeBadge" class="solo-offline"></span>
     </div>
     <div class="deck-info">牌堆 <b id="deckLeft">52</b></div>
   </header>
@@ -166,7 +179,7 @@
       <b>连锁</b>：对子(+1AP/+1分) · 三条(+2/+3) · 四条(+4/+8) · 同花(+1AP/+L-1分) · 顺子(+L-1AP/+2L-3分) · 同花顺(+L-1AP/+3L-4分)<br>
       <b>移动</b>：棋子连同底下的牌一起搬到相邻空格（不留残牌）<br>
       <b>结算</b>：即时分 + 场上棋子数 + 每条行/列/对角线（己方≥3枚 +3分）<br>
-      <b style="color:#7fd4a8">结束条件</b>：<span style="color:#7fd4a8">棋盘 49 格占满 · 全员手牌用尽 · 或连续 8 手无人行动（防僵局）。分数不封顶</span>
+      <b style="color:#7fd4a8">结束条件</b>：<span style="color:#7fd4a8">棋盘 49 格占满 · 全员手牌用尽 · 或连续 8 手无人行动（防僵局）。单人模式另有 25 轮上限。分数不封顶</span>
     </div>
   </details>
 
@@ -203,14 +216,15 @@
 <!-- ============================================================
      脚本（按依赖顺序加载）
      ============================================================ -->
-<script src="js/01-config.js?v=33"></script>
-<script src="js/02-audio.js?v=33"></script>
-<script src="js/03-fx.js?v=33"></script>
-<script src="js/04-profile.js?v=33"></script>
-<script src="js/05-lobby.js?v=33"></script>
-<script src="js/06-game.js?v=33"></script>
-<script src="js/07-render.js?v=33"></script>
-<script src="js/08-net.js?v=33"></script>
-<script src="js/08-main.js?v=33"></script>
+<script src="js/01-config.js?v=34"></script>
+<script src="js/02-audio.js?v=34"></script>
+<script src="js/03-fx.js?v=34"></script>
+<script src="js/04-profile.js?v=34"></script>
+<script src="js/05-lobby.js?v=34"></script>
+<script src="js/06-game.js?v=34"></script>
+<script src="js/07-render.js?v=34"></script>
+<script src="js/08-net.js?v=34"></script>
+<script src="js/09-solo.js?v=34"></script>
+<script src="js/08-main.js?v=34"></script>
 </body>
 </html>

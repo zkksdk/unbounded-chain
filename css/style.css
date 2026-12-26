@@ -1664,3 +1664,45 @@
     .seat-left .seat-card .score,
     .seat-right .seat-card .score { font-size: 12px; }
   }
+
+
+/* Single-player-first lobby */
+.solo-settings { width: 100%; box-sizing:border-box; padding: 15px; }
+.solo-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.solo-grid label { color: #d6e8de; font-size:12px; display:flex; flex-direction:column; gap:5px; }
+.solo-grid select { width:100%; min-height:42px; background:#142c24; color:#f5d97a; border:1px solid rgba(212,175,55,.5); border-radius:8px; font:inherit; padding:6px; }
+.solo-offline { font-size:11px; color:#7fd4a8; font-weight:600; white-space:nowrap; }
+.solo-note { font-size:12px; color:#9fb3a8; margin-top:10px; line-height:1.5; }
+.solo-resume { width:100%; margin-top:10px; min-height:45px; background:#235840; color:#e5ffe9; border:1px solid #7fd4a8; border-radius:9px; font-weight:800; font-size:14px; }
+.solo-rules { color:#d6e8de; font-size:12px; margin-top:10px; line-height:1.6; }
+.solo-rules summary { color:#f5d97a; cursor:pointer; padding:7px 0; }
+.solo-rules ol { margin:0; padding-left:20px; }
+.solo-settings.hidden,.solo-resume.hidden { display:none !important; }
+@media(max-width:380px) { .solo-grid { gap:5px; } .solo-grid select { padding:5px 2px; font-size:12px; } #soloModeBadge { display:none; } }
+
+/* Keep the board and hand together on a portrait phone; secondary material follows. */
+.guide { display:block; }
+.guide .num { vertical-align:middle; margin-right:6px; }
+@media(max-width:560px) {
+  #game:not(.hidden) { display:flex; flex-direction:column; gap:7px; }
+  #game header.g-header { order:0; padding:7px 9px; margin:0; gap:5px; }
+  #game header.g-header h1 { font-size:16px; letter-spacing:1px; }
+  #game .guide { order:1; margin:0; padding:7px 9px; font-size:12px; line-height:1.45; min-height:0; }
+  #game .main { display:contents; }
+  #game .board-wrap { order:2; width:100%; box-sizing:border-box; gap:5px; padding:7px; }
+  #game .board { --cell:clamp(25px,calc((100vw - 114px)/7),40px); --cellgap:3px; }
+  #game .game-stage { grid-template-columns:26px minmax(0,auto) 26px; gap:3px; }
+  #game .seat-top,#game .seat-bottom { width:auto; }
+  #game .apbar { font-size:11px; gap:4px; }
+  #game .apbar .left { gap:8px; }
+  #game .hud { order:3; margin:0; min-height:0; padding:8px; gap:6px; }
+  #game .hand { flex:0 0 auto; flex-wrap:nowrap; align-items:center; min-height:74px; max-height:84px; overflow-x:auto; overflow-y:hidden; padding:8px 3px; gap:5px; }
+  #game .hcard { width:43px; height:60px; border-radius:6px; }
+  #game .hcard .rank { font-size:18px; }
+  #game .hcard .suit { font-size:14px; }
+  #game .hcard.sel,#game .hcard:hover { transform:translateY(-4px); }
+  #game .btn-panel { gap:5px; }
+  #game .btn-panel button { min-height:40px; }
+  #game .log-panel { order:4; min-width:0; }
+  #game > details { order:5; margin-top:2px !important; }
+}

@@ -99,6 +99,13 @@ function hintLevel(sc) {
   return 4;
 }
 
+/* Do not let a callback from an abandoned match mutate a new one. */
+let matchEpoch = 0;
+function matchLater(fn, delay) {
+  const epoch = matchEpoch, game = G;
+  return setTimeout(() => { if (G === game && matchEpoch === epoch) fn(); }, delay);
+}
+
 /* ---------------- 掷骰 ---------------- */
 function rollAllDice() {
   const rolls = new Array(NUM_PLAYERS).fill(0);
@@ -114,6 +121,16 @@ function rollAllDice() {
 
 function showDiceRoll() {
   const overlay = document.getElementById('diceOverlay');
+  if (isSolo()) {
+    const result = rollAllDice();
+    overlay.classList.add('hidden');
+    addLog(`🎲 掷骰：${result.rolls.map((v,i)=>G.players[i].name+'='+v).join(' · ')} → ${G.players[result.winner].name} 先手`, 'sys');
+    G.turn = result.winner; G.firstPlayer = result.winner; G.started = true; locked = false;
+    startTurn(); render(); soloSave();
+    if (G.players[G.turn].ai) matchLater(aiTurn, 100);
+    return;
+  }
+  const diceGame = G, diceEpoch = matchEpoch;
   const grid = document.getElementById('diceGrid');
   const status = document.getElementById('diceStatus');
   overlay.classList.remove('hidden');
@@ -135,6 +152,7 @@ function showDiceRoll() {
   }
 
   const animInterval = setInterval(() => {
+    if (G !== diceGame || matchEpoch !== diceEpoch) { clearInterval(animInterval); return; }
     for (let i = 0; i < NUM_PLAYERS; i++) {
       if (!faces[i].classList.contains('revealed')) {
         faces[i].textContent = 1 + Math.floor(Math.random() * 6);
@@ -143,7 +161,7 @@ function showDiceRoll() {
   }, 65);
 
   for (let i = 0; i < NUM_PLAYERS; i++) {
-    setTimeout(() => {
+    matchLater(() => {
       faces[i].textContent = result.rolls[i];
       faces[i].classList.add('revealed');
       diceEls[i].classList.remove('rolling');
@@ -157,7 +175,7 @@ function showDiceRoll() {
     }, 900 + i * 400);
   }
 
-  setTimeout(() => {
+  matchLater(() => {
     clearInterval(animInterval);
     for (let i = 0; i < NUM_PLAYERS; i++) {
       faces[i].textContent = result.rolls[i];
@@ -171,7 +189,7 @@ function showDiceRoll() {
     spawnParticles(bp.x, bp.y, 40, '#f5d97a', 220);
     addLog(`🎲 掷骰：${result.rolls.map((v, i) => `<span class="${PLAYER_CLASSES[i]}">${G.players[i].name}</span>=${v}`).join(' · ')} → <span class="${PLAYER_CLASSES[result.winner]}">${G.players[result.winner].name}</span> 先手`, 'sys');
 
-    setTimeout(() => {
+    matchLater(() => {
       overlay.classList.add('hidden');
       G.turn = result.winner;
       G.firstPlayer = result.winner;   // 记下先手，用于后手补偿
@@ -181,7 +199,7 @@ function showDiceRoll() {
       render();
       if (G.players[G.turn].ai) {
         locked = true;
-        setTimeout(() => {
+        matchLater(() => {
           locked = false;
           if (!G.over) aiTurn();
         }, Math.round(aiRnd(AI_PACE.turnStart[0], AI_PACE.turnStart[1])));
@@ -192,6 +210,10 @@ function showDiceRoll() {
 
 /* ---------------- 新游戏 ---------------- */
 function newGame() {
+  matchEpoch++; aiThinking = false; aiActing = false;
+  const solo = NET.mode === 'off';
+  if (solo) { HUMAN = 0; soloClear(); }
+  document.getElementById('diceOverlay').classList.add('hidden');
   document.getElementById('overlay').classList.add('hidden');
   stopTimer();
   clearTimeout(autoEndTimer);
@@ -201,6 +223,7 @@ function newGame() {
   sessionStats = { maxCombo: 0, plays: 0 };
 
   G = {
+    solo: solo ? { ...soloPrefs } : null,
     board: new Array(CELLS).fill(null),
     deck: shuffle(makeDeck()),
     players: PLAYER_NAMES.map((name, i) => ({
@@ -209,7 +232,7 @@ function newGame() {
       control: 0, lineBonus: 0, total: 0,
       carryAP: 0
     })),
-    turn: 0, ap: 0, bonusAP: 0,
+    turn: 0, ap: 0, bonusAP: 0, turnsCompleted: 0,
     over: false, started: false, drewThisTurn: false,
     passStreak: 0, actedThisTurn: false, movesThisTurn: 0,
     selectedHand: -1, selectedPiece: -1,
@@ -314,6 +337,7 @@ function startTurn() {
   } else {
     updateTimerDisplay();
   }
+  soloSave();
 }
 
 function addLog(text, cls = '') {
@@ -331,11 +355,12 @@ function addLog(text, cls = '') {
 
 /* ---------------- 计时器 ---------------- */
 let netLastTickSec = -1;
-function startTimer() {
+function startTimer(remaining) {
   stopTimer();
-  timeLeft = TURN_TIME;
+  const limit = soloTurnTime();
+  timeLeft = remaining === undefined ? limit : remaining;
   updateTimerDisplay();
-  if (NET.mode === 'guest') return;   // 客人端由房主同步时间，本地不跑计时
+  if (NET.mode === 'guest' || limit === 0) return; // solo untimed or remote clock
   timerInterval = setInterval(() => {
     if (!G || G.over) { stopTimer(); return; }
     if (G.players[G.turn].ai) { stopTimer(); return; }
@@ -367,6 +392,7 @@ function updateTimerDisplay() {
   if (!el || !G) return;
   if (G.over) { el.textContent = '—'; el.classList.remove('warn'); return; }
   if (G.players[G.turn].ai) { el.textContent = 'AI 思考中'; el.classList.remove('warn'); return; }
+  if (soloTurnTime() === 0) { el.textContent = '不限时间'; el.classList.remove('warn'); return; }
   const sec = Math.ceil(timeLeft);
   el.textContent = `⏱ ${sec}s`;
   el.classList.toggle('warn', sec <= 10);
@@ -390,7 +416,9 @@ function doPlay(handIdx, boardIdx) {
   if (typeof NET !== 'undefined' && NET.mode === 'guest') return netIntent('play', { hi: handIdx, bi: boardIdx });
   if ((G.players[G.turn].ai && !aiActing) || locked || G.over) return;
   if (G.ap < 1) { toast('行动点不足'); return; }
+  if (!Number.isInteger(boardIdx) || boardIdx < 0 || boardIdx >= CELLS) return;
   if (G.board[boardIdx]) { toast('该格已有牌'); return; }
+  if (!canPlaceAt(boardIdx, G.turn)) { toast('只能在己方棋子相邻的空格落子'); return; }
 
   const p = G.players[G.turn];
   const card = p.hand[handIdx];
@@ -415,7 +443,7 @@ function doPlay(handIdx, boardIdx) {
   G.selectedPiece = -1;
   G.suggestCell = -1;
   G.suggestHand = -1;
-  sessionStats.plays++;
+  if (!isSolo() || G.turn === HUMAN) sessionStats.plays++;
 
   const combos = detectCombos(G.board, boardIdx, card, G.turn);
   const gain = applyCombos(combos);
@@ -496,7 +524,7 @@ function doPlay(handIdx, boardIdx) {
     }, 220);
 
     comboChainCount++;
-    if (comboChainCount > sessionStats.maxCombo) sessionStats.maxCombo = comboChainCount;
+    if ((!isSolo() || G.turn === HUMAN) && comboChainCount > sessionStats.maxCombo) sessionStats.maxCombo = comboChainCount;
     if (comboChainCount >= 2) {
       showComboCounter(comboChainCount);
       const bp = boardCenter();
@@ -539,6 +567,7 @@ function doMove(from, to) {
     toast(`每回合最多移动 ${MOVE_LIMIT} 次，本回合已经用完了`);
     return;
   }
+  if (![from,to].every(i=>Number.isInteger(i) && i>=0 && i<CELLS)) return;
   const src = G.board[from];
   if (!src || src.owner !== G.turn) return;
   if (G.board[to]) { toast('目标格已被占据'); return; }
@@ -755,7 +784,7 @@ function doCapture(handIdx, boardIdx) {
     spawnParticles(c.x, c.y, 60, '#f5d97a', 300);
 
     comboChainCount++;
-    if (comboChainCount > sessionStats.maxCombo) sessionStats.maxCombo = comboChainCount;
+    if ((!isSolo() || G.turn === HUMAN) && comboChainCount > sessionStats.maxCombo) sessionStats.maxCombo = comboChainCount;
     if (comboChainCount >= 2) showComboCounter(comboChainCount);
     shakeScreen(combos.length >= 2 ? 'xl' : 'l');
     if (typeof bumpSeatScore === 'function') bumpSeatScore(G.turn);
@@ -785,7 +814,7 @@ function doPass() {
 
 function afterAction() {
   if (G.over) return;
-  if (G.players[G.turn].ai) return;
+  if (G.players[G.turn].ai) { soloSave(); return; }
   if (G.ap <= 0) {
     G.selectedHand = -1;
     G.selectedPiece = -1;
@@ -794,12 +823,13 @@ function afterAction() {
     render();
     stopTimer();
     clearTimeout(autoEndTimer);
-    autoEndTimer = setTimeout(() => {
+    autoEndTimer = matchLater(() => {
       if (!G.over && G.ap <= 0 && !G.players[G.turn].ai) endTurn();
     }, 700);
   } else {
     startTimer();
   }
+  soloSave();
 }
 
 function forceEndTurn() {
@@ -839,16 +869,18 @@ function endTurn() {
   stopTimer();
   clearTimeout(autoEndTimer);
   comboChainCount = 0;
+  G.turnsCompleted = (G.turnsCompleted || 0) + 1;
+  if (isSolo() && checkEnd()) return;
   G.turn = (G.turn + 1) % NUM_PLAYERS;
   startTurn();
   render();
 
   if (G.players[G.turn].ai) {
     locked = true;
-    setTimeout(() => {
+    matchLater(() => {
       locked = false;
       if (!G.over) aiTurn();
-    }, Math.round(aiRnd(AI_PACE.turnStart[0], AI_PACE.turnStart[1])));
+    }, soloDelay(Math.round(aiRnd(AI_PACE.turnStart[0], AI_PACE.turnStart[1]))));
   }
 }
 
@@ -910,6 +942,7 @@ function aiChooseMove(me) {
 }
 
 function aiChooseAction() {
+  if (isSolo() && G.solo.level !== 'normal') return soloAIChoose(G.solo.level);
   const me = G.turn;
   const hand = G.players[me].hand;
   const empty = [];
@@ -995,29 +1028,29 @@ function aiThinkTime(act) {
   if (Math.random() < AI_PACE.longThinkP) t += aiRnd(AI_PACE.longThinkAdd[0], AI_PACE.longThinkAdd[1]);
   if (Math.random() < AI_PACE.snapP) t *= AI_PACE.snapMul;
 
-  return Math.max(170, Math.round(t));
+  return soloDelay(Math.max(170, Math.round(t)));
 }
 
 function aiTurn() {
   if (typeof NET !== 'undefined' && NET.mode === 'guest') return;  // AI 只在房主端跑
-  if (!G || G.over) return;
+  if (!G || G.over || !G.players[G.turn].ai) return;
   aiMoveCount = 0;
   aiStep(0);
 }
 
 function aiStep(n) {
-  if (!G || G.over) return;
-  if (G.ap <= 0 || n >= 60) { setTimeout(aiFinish, aiRnd(AI_PACE.gap[0], AI_PACE.gap[1])); return; }
+  if (!G || G.over || !G.players[G.turn].ai) return;
+  if (G.ap <= 0 || n >= 60) { matchLater(aiFinish, soloDelay(aiRnd(AI_PACE.gap[0], AI_PACE.gap[1]))); return; }
 
   const act = aiChooseAction();
-  if (!act) { setTimeout(aiFinish, aiRnd(AI_PACE.gap[0], AI_PACE.gap[1])); return; }
+  if (!act) { matchLater(aiFinish, soloDelay(aiRnd(AI_PACE.gap[0], AI_PACE.gap[1]))); return; }
 
   // 先"想一会儿"，再落子
   const think = aiThinkTime(act);
   aiThinking = true;
-  setTimeout(() => {
+  matchLater(() => {
     aiThinking = false;
-    if (!G || G.over) return;
+    if (!G || G.over || !G.players[G.turn].ai) return;
 
     aiActing = true;
     try {
@@ -1030,12 +1063,12 @@ function aiStep(n) {
 
     if (G.over) return;
     // 动作之后短暂"反应"，再进入下一步
-    setTimeout(() => aiStep(n + 1), aiRnd(AI_PACE.gap[0], AI_PACE.gap[1]));
+    matchLater(() => aiStep(n + 1), soloDelay(aiRnd(AI_PACE.gap[0], AI_PACE.gap[1])));
   }, think);
 }
 
 function aiFinish() {
-  if (!G || G.over) return;
+  if (!G || G.over || !G.players[G.turn].ai) return;
   endTurn();
 }
 
@@ -1068,10 +1101,12 @@ function checkEnd() {
   const allNoCards = G.deck.length === 0 && G.players.every(p => p.hand.length === 0);
   // 僵局保护：全员连续两轮一个动作都没做 → 强制结算，避免无限拖
   const stale = (G.passStreak || 0) >= NUM_PLAYERS * 2;
-  if (boardFull || allNoCards || stale) {
+  const soloLimit = isSolo() && (G.turnsCompleted || 0) >= 100;
+  if (boardFull || allNoCards || stale || soloLimit) {
     finishGame(
       boardFull ? '棋盘已满'
       : allNoCards ? '所有玩家手牌已用尽'
+      : soloLimit ? '25 轮上限，按当前成绩结算'
       : '连续 ' + (NUM_PLAYERS * 2) + ' 手无人行动'
     );
     return true;
@@ -1080,6 +1115,8 @@ function checkEnd() {
 }
 
 function finishGame(reason) {
+  if (G.over) return;
+  if (isSolo()) soloClear();
   G.over = true;
   stopTimer();
   clearTimeout(autoEndTimer);
@@ -1135,6 +1172,7 @@ function finishGame(reason) {
   saveProfile();
 
   /* ====== 弹出结算 ====== */
+  render();
   showResult(reason, youRank, youWin, ranking, rewards);
 }
 
@@ -1412,7 +1450,7 @@ function giveHint() {
     return;
   }
   const hand = G.players[HUMAN].hand;
-  if (!hand.length) { toast('手牌为空，点「抽 1/2/3 张」吧'); return; }
+  if (!hand.length) { toast('手牌为空，可移动棋子或结束回合；下回合自动抽牌'); return; }
 
   let best = null;
   const hasOwn = playerHasPiece(HUMAN);

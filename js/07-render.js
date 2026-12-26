@@ -31,6 +31,8 @@ function onCellClick(i) {
 /* ---------------- 渲染游戏 ---------------- */
 function render() {
   if (!G) return;
+  const soloBadge = document.getElementById('soloModeBadge');
+  if (soloBadge) soloBadge.textContent = isSolo() ? SOLO_LEVELS[G.solo.level] + ' · ' + Math.min(25, 1 + Math.floor((G.turnsCompleted || 0) / 4)) + '/25轮' : '';
   renderScores();
   renderBoard();
   renderHand();
@@ -67,8 +69,8 @@ function render() {
 
   const bp = document.getElementById('btnPass');
   const bh = document.getElementById('btnHint');
-  if (bp) bp.disabled = !isHumanTurn;
-  if (bh) bh.disabled = !isHumanTurn;
+  if (bp) bp.disabled = !isHumanTurn || locked;
+  if (bh) bh.disabled = !isHumanTurn || locked;
 
   // 联机：房主在状态变化后广播快照
   if (typeof netPushSoon === 'function') netPushSoon();

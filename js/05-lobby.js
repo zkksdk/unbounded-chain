@@ -45,6 +45,7 @@ function renderLobby() {
   // 成就
   renderAchievements();
 
+  if (typeof soloRefreshLobby === 'function') soloRefreshLobby();
   // 联机面板
   if (typeof netRenderPanel === 'function') netRenderPanel();
 
